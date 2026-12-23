@@ -47,12 +47,12 @@ def build_hit_telegram_payload(chat_id: str, name: str, show_risk: bool = False)
     if show_risk:
         risk = assess_name_risk(name)
         risk_icon = "🟢" if risk.level == "SAFE" else ("🟡" if risk.level == "CAUTION" else "🔴")
-        extra = f"Риск MS: {risk_icon} <b>{risk.level}</b> ({html.escape(risk.reason)})\n"
+        extra = f"MS Risk: {risk_icon} <b>{risk.level}</b> ({html.escape(risk.reason)})\n"
     text = (
         f"🟢 <b>CANDIDATE (404)</b>\n"
-        f"Ник: <code>{safe_name}</code> ({len(name)} симв.)\n"
+        f"Name: <code>{safe_name}</code> ({len(name)} chars)\n"
         f"{extra}"
-        f"Проверь статус на NameMC:\n"
+        f"Check status on NameMC:\n"
         f"🔗 <a href=\"{url}\">{url}</a>"
     )
     return {
@@ -103,14 +103,14 @@ def build_drop_telegram_payload(chat_id: str, name: str, drop_at: float, stage: 
     dt_str = datetime.fromtimestamp(drop_at).strftime("%d.%m.%Y %H:%M:%S")
     if stage == "now":
         header = "⚡ <b>DROPPING NOW!</b>"
-        hint = "Таймер дошёл до нуля — пора забирать ник!"
+        hint = "Timer reached zero — try claiming the username now!"
     else:
-        header = "⏱ <b>DROPPING SOON (≤5 мин)</b>"
-        hint = "Приготовься снайпить — до сброса меньше 5 минут."
+        header = "⏰ <b>DROPPING SOON (≤5 min)</b>"
+        hint = "Get ready — about 5 minutes left until drop."
     text = (
         f"{header}\n"
-        f"Ник: <code>{safe_name}</code>\n"
-        f"Время сброса: <code>{dt_str}</code>\n"
+        f"Name: <code>{safe_name}</code>\n"
+        f"Drop time: <code>{dt_str}</code>\n"
         f"{hint}\n\n"
         f"🔗 <a href=\"{url}\">{url}</a>"
     )
