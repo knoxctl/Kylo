@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.spec
+build/
+dist/
+.venv/
+venv/
+.vscode/
+
+notify.conf
+proxies.txt
+drops.json
+words.txt
+results/
+checkpoint*.json
+checkpoint*.tmp
