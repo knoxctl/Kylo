@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import quote
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 BULK_API_URL = "https://api.mojang.com/profiles/minecraft"
 SINGLE_API_URL = "https://api.mojang.com/users/profiles/minecraft/{}"
 NAMEMC_URL = "https://namemc.com/search?q={}"

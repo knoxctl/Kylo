@@ -2,11 +2,13 @@ import itertools
 import math
 import os
 import random
+import sys
 import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Iterator, List, Optional, Set, Tuple
+from contextlib import contextmanager
+from typing import Any, Deque, Dict, Iterator, List, Optional, Set, Tuple
 
 import requests
 from rich.live import Live
@@ -53,10 +55,7 @@ from app.ui import (
     render_dashboard,
 )
 
-
-import sys
-from contextlib import contextmanager
-
+# noinspection SpellCheckingInspection
 try:
     import termios
 except ImportError:
@@ -85,6 +84,15 @@ def _no_tty_echo():
                 termios.tcsetattr(fd, termios.TCSADRAIN, old)
             except Exception:
                 pass
+
+
+def _clear_all() -> None:
+    clear_screen()
+    try:
+        sys.stdout.write("\033[3J")
+        sys.stdout.flush()
+    except Exception:
+        pass
 
 
 def shard_size(global_total: int, shard_id: int, shard_count: int) -> int:
@@ -120,7 +128,7 @@ def build_brute_stream(
         raise IndexError("Brute index out of range")
 
     if not randomize:
-        def sequential_gen() -> Iterator[str]:
+        def sequential_gen():
             for s_idx in range(start_index, total_for_shard):
                 g_pos = (shard_id - 1) + s_idx * shard_count
                 yield index_to_name(g_pos)
@@ -133,7 +141,7 @@ def build_brute_stream(
         rng.shuffle(indices)
         sharded = indices[shard_id - 1 :: shard_count][start_index:]
 
-        def shuffled_gen() -> Iterator[str]:
+        def shuffled_gen():
             for idx in sharded:
                 yield index_to_name(idx)
 
@@ -148,7 +156,7 @@ def build_brute_stream(
     else:
         step = 1
 
-    def stream_shuffled_gen() -> Iterator[str]:
+    def stream_shuffled_gen():
         for s_idx in range(start_index, total_for_shard):
             g_pos = (shard_id - 1) + s_idx * shard_count
             perm_idx = (offset + g_pos * step) % global_total
@@ -176,7 +184,7 @@ def build_pattern_stream(
         return "".join(reversed(out))
 
     if not randomize:
-        def sequential_gen() -> Iterator[str]:
+        def sequential_gen():
             for s_idx in range(start_index, total_for_shard):
                 g_pos = (shard_id - 1) + s_idx * shard_count
                 yield index_to_name(g_pos)
@@ -189,7 +197,7 @@ def build_pattern_stream(
         rng.shuffle(indices)
         sharded = indices[shard_id - 1 :: shard_count][start_index:]
 
-        def shuffled_gen() -> Iterator[str]:
+        def shuffled_gen():
             for idx in sharded:
                 yield index_to_name(idx)
 
@@ -204,7 +212,7 @@ def build_pattern_stream(
     else:
         step = 1
 
-    def stream_shuffled_gen() -> Iterator[str]:
+    def stream_shuffled_gen():
         for s_idx in range(start_index, total_for_shard):
             g_pos = (shard_id - 1) + s_idx * shard_count
             perm_idx = (offset + g_pos * step) % global_total
@@ -257,8 +265,8 @@ class Stats:
         existing_free: Set[str],
         notifier: AsyncNotifier,
         show_risk: bool = False,
-        initial_recent: Optional[List[Dict]] = None,
-        initial_counts: Optional[Dict[str, int]] = None,
+        initial_recent: Optional[list] = None,
+        initial_counts: Optional[dict] = None,
     ):
         self.lock = threading.Lock()
         c = initial_counts or {}
@@ -271,7 +279,7 @@ class Stats:
         self.found_hits: List[str] = []
         self.show_risk = show_risk
 
-        self.recent: deque = deque(maxlen=6)
+        self.recent: Deque[Dict[str, Any]] = deque(maxlen=6)
         if initial_recent:
             for item in reversed(initial_recent[:6]):
                 if isinstance(item, dict) and "name" in item:
@@ -284,7 +292,7 @@ class Stats:
 
         self.last_name = self.recent[0]["name"] if self.recent else "-"
         self.last_status: Optional[str] = "HIT" if self.recent else None
-        self.timestamps: deque = deque()
+        self.timestamps: Deque[float] = deque()
 
         self.output_file = output_file
         self.existing_free = existing_free
@@ -293,7 +301,7 @@ class Stats:
             i: WorkerState(worker_id=i) for i in range(1, num_workers + 1)
         }
 
-    def snapshot_for_checkpoint(self) -> Tuple[int, List[Dict], Dict[str, int]]:
+    def snapshot_for_checkpoint(self) -> Tuple[int, List[Dict[str, Any]], Dict[str, int]]:
         with self.lock:
             return (
                 self.checked,
@@ -590,6 +598,7 @@ def run_single_nick_checker(
                 continue
             break
 
+        # noinspection SpellCheckingInspection
         console.print(Text(f"\nChecking '{raw}' via Mojang API...", style="grey50"))
         try:
             r = session.get(SINGLE_API_URL.format(raw), timeout=10, proxies=proxy)
@@ -684,7 +693,7 @@ def execute_sweep(
     ckpt_file = checkpoint_filename(shard_id, shard_count)
 
     chars = LETTERS_ONLY if letters_only else FULL_CHARS
-    pattern_pools: Optional[List[str]] = None
+    pattern_pools: Optional[list] = None
     resolved_pattern = ""
 
     if mode == "brute":
@@ -715,9 +724,7 @@ def execute_sweep(
     ckpt = inspect_checkpoint(ckpt_file, signature)
     start_index = 0
     seed = random.SystemRandom().randrange(1, 2**31)
-    should_clear_lists = True
-    list_action_note = "fresh (cleared)"
-    restored_recent: List[Dict] = []
+    restored_recent: List[Dict[str, Any]] = []
     restored_counts: Dict[str, int] = {}
 
     unfinished_same = (
@@ -841,7 +848,7 @@ def execute_sweep(
         settings_rows.append(("Shard", f"{shard_id}/{shard_count} ({shard_total:,} names)"))
 
     if interactive:
-        clear_screen()
+        _clear_all()
         print_banner()
 
     print_settings_panel(settings_rows)
@@ -899,7 +906,10 @@ def execute_sweep(
                 console=console,
                 refresh_per_second=10,
                 transient=True,
+                auto_refresh=False,
+                vertical_overflow="crop",
             ) as live:
+                live.refresh()
                 while True:
                     time.sleep(0.1)
                     now_mono = time.monotonic()
@@ -919,7 +929,8 @@ def execute_sweep(
                             batch_size,
                             shard_label,
                             show_risk=show_risk,
-                        )
+                        ),
+                        refresh=True,
                     )
                     if now_mono - last_save >= 2.0:
                         c_idx, c_recent, c_counts = stats.snapshot_for_checkpoint()
