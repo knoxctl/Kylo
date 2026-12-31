@@ -1,3 +1,13 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
 notify.conf
 proxies.txt
 drops.json
@@ -5,9 +15,4 @@ words.txt
 checkpoint.json
 results/
 logs/
-__pycache__/
-*.pyc
-.venv/
-venv/
-.idea/
-.vscode/
+*.log

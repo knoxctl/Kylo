@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import quote
 
-VERSION = "v0.1.3"
+VERSION = "0.1.4"
 BULK_API_URL = "https://api.mojang.com/profiles/minecraft"
 SINGLE_API_URL = "https://api.mojang.com/users/profiles/minecraft/{}"
 NAMEMC_URL = "https://namemc.com/search?q={}"
@@ -389,7 +389,7 @@ def append_line_locked(filepath: str, line: str) -> None:
                     f.write(line + "\n")
                     f.flush()
                 finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UNLCK)
+                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
         except OSError:
             f.seek(0, os.SEEK_END)
             f.write(line + "\n")

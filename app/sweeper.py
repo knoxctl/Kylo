@@ -39,6 +39,7 @@ from app.config import (
     save_checkpoint,
     validate_minecraft_name,
 )
+from app.crashlog import log_crash
 from app.notify import AsyncNotifier
 from app.proxies import ProxyPool
 from app.risk import assess_name_risk
@@ -53,7 +54,6 @@ from app.ui import (
 )
 
 
-
 import sys
 from contextlib import contextmanager
 
@@ -61,6 +61,7 @@ try:
     import termios
 except ImportError:
     termios = None
+
 
 @contextmanager
 def _no_tty_echo():
@@ -456,93 +457,98 @@ def worker_loop(
     batch_size: int,
     delay: float,
 ) -> None:
-    session = get_session()
+    try:
+        session = get_session()
 
-    while not stop_event.is_set():
-        batch = name_queue.next_batch(batch_size)
-        if not batch:
-            stats.set_worker(worker_id, target="-", status="done")
-            return
+        while not stop_event.is_set():
+            batch = name_queue.next_batch(batch_size)
+            if not batch:
+                stats.set_worker(worker_id, target="-", status="done")
+                return
 
-        if len(batch) == 1:
-            check_single_with_retries(
-                worker_id, batch[0], session, pool, stats, stop_event
-            )
-        else:
-            label = format_batch_label(batch)
-            fallback_needed = False
-            succeeded = False
-
-            for attempt in range(1, MAX_RETRIES + 1):
-                if stop_event.is_set():
-                    return
-                try:
-                    entry = pool.acquire(
-                        stop_event,
-                        on_wait=lambda s: stats.set_worker(
-                            worker_id, target=label, status=f"proxy wait {int(s)}s"
-                        ),
-                    )
-                except AllProxiesDeadError:
-                    stats.set_worker(worker_id, status="all proxies dead", proxy_label="-")
-                    stop_event.set()
-                    return
-
-                if stop_event.is_set():
-                    return
-
-                proxy_dict = entry.proxies if entry else None
-                proxy_label = f"#{entry.idx}" if entry else "direct"
-                stats.set_worker(
-                    worker_id,
-                    target=label,
-                    status="checking" if attempt == 1 else f"retry {attempt}/{MAX_RETRIES}",
-                    proxy_label=proxy_label,
+            if len(batch) == 1:
+                check_single_with_retries(
+                    worker_id, batch[0], session, pool, stats, stop_event
                 )
+            else:
+                label = format_batch_label(batch)
+                fallback_needed = False
+                succeeded = False
 
-                try:
-                    result_map = check_batch(session, batch, proxy_dict)
-                    pool.report_success(entry)
-                    stats.record_results([(n, result_map[n]) for n in batch])
-                    succeeded = True
-                    break
-                except BadRequestError:
-                    pool.report_success(entry)
-                    fallback_needed = True
-                    break
-                except RateLimitError as e:
-                    stats.record_rate_limit()
-                    if pool.enabled:
-                        pool.report_rate_limit(entry, e.retry_after)
-                        wait_s = min(1.0 + attempt, 5.0)
-                    else:
-                        wait_s = e.retry_after if e.retry_after else min(10.0 * attempt, 60.0)
-                    stats.set_worker(worker_id, status=f"429 wait {int(wait_s)}s")
-                    stop_event.wait(wait_s)
-                except requests.RequestException:
-                    stats.record_error()
-                    pool.report_error(entry)
-                    wait_s = min(1.5 * attempt, 8.0)
-                    stats.set_worker(worker_id, status=f"net err {attempt}/{MAX_RETRIES}")
-                    stop_event.wait(wait_s)
-
-            if fallback_needed:
-                stats.set_worker(worker_id, status="400 fallback")
-                for single_name in batch:
+                for attempt in range(1, MAX_RETRIES + 1):
                     if stop_event.is_set():
                         return
-                    check_single_with_retries(
-                        worker_id, single_name, session, pool, stats, stop_event
+                    try:
+                        entry = pool.acquire(
+                            stop_event,
+                            on_wait=lambda s: stats.set_worker(
+                                worker_id, target=label, status=f"proxy wait {int(s)}s"
+                            ),
+                        )
+                    except AllProxiesDeadError:
+                        stats.set_worker(worker_id, status="all proxies dead", proxy_label="-")
+                        stop_event.set()
+                        return
+
+                    if stop_event.is_set():
+                        return
+
+                    proxy_dict = entry.proxies if entry else None
+                    proxy_label = f"#{entry.idx}" if entry else "direct"
+                    stats.set_worker(
+                        worker_id,
+                        target=label,
+                        status="checking" if attempt == 1 else f"retry {attempt}/{MAX_RETRIES}",
+                        proxy_label=proxy_label,
                     )
-                    if delay:
-                        stop_event.wait(delay)
-            elif not succeeded and not stop_event.is_set():
-                stats.record_skipped(len(batch))
 
-        if delay and not stop_event.is_set():
-            stop_event.wait(delay)
+                    try:
+                        result_map = check_batch(session, batch, proxy_dict)
+                        pool.report_success(entry)
+                        stats.record_results([(n, result_map[n]) for n in batch])
+                        succeeded = True
+                        break
+                    except BadRequestError:
+                        pool.report_success(entry)
+                        fallback_needed = True
+                        break
+                    except RateLimitError as e:
+                        stats.record_rate_limit()
+                        if pool.enabled:
+                            pool.report_rate_limit(entry, e.retry_after)
+                            wait_s = min(1.0 + attempt, 5.0)
+                        else:
+                            wait_s = e.retry_after if e.retry_after else min(10.0 * attempt, 60.0)
+                        stats.set_worker(worker_id, status=f"429 wait {int(wait_s)}s")
+                        stop_event.wait(wait_s)
+                    except requests.RequestException:
+                        stats.record_error()
+                        pool.report_error(entry)
+                        wait_s = min(1.5 * attempt, 8.0)
+                        stats.set_worker(worker_id, status=f"net err {attempt}/{MAX_RETRIES}")
+                        stop_event.wait(wait_s)
 
-    stats.set_worker(worker_id, status="stopped")
+                if fallback_needed:
+                    stats.set_worker(worker_id, status="400 fallback")
+                    for single_name in batch:
+                        if stop_event.is_set():
+                            return
+                        check_single_with_retries(
+                            worker_id, single_name, session, pool, stats, stop_event
+                        )
+                        if delay:
+                            stop_event.wait(delay)
+                elif not succeeded and not stop_event.is_set():
+                    stats.record_skipped(len(batch))
+
+            if delay and not stop_event.is_set():
+                stop_event.wait(delay)
+
+        stats.set_worker(worker_id, status="stopped")
+    except BaseException as exc:
+        log_crash(f"worker_loop[{worker_id}]", exc)
+        stats.set_worker(worker_id, status=f"crash: {type(exc).__name__}")
+        raise
 
 
 def run_single_nick_checker(
@@ -930,8 +936,9 @@ def execute_sweep(
         for f in futures:
             try:
                 f.result(timeout=2.0)
-            except Exception:
-                pass
+            except BaseException as exc:
+                log_crash("execute_sweep.worker_future", exc)
+                console.print(Text(f"Worker crashed: {type(exc).__name__}: {exc}", style="red"))
 
     proxies_exhausted = pool.enabled and pool.alive_count() == 0
     if interrupted:

@@ -7,7 +7,7 @@ if not getattr(sys, "frozen", False):
     if _missing:
         print(f"[KYLO] Installing missing packages: {', '.join(_missing)}...")
         subprocess.check_call([sys.executable, "-m", "pip", "install", *_missing])
-        
+
 import argparse
 import sys
 import time
@@ -34,6 +34,7 @@ from app.config import (
     parse_shard,
     save_config_values,
 )
+from app.crashlog import install_global_hooks, log_crash
 from app.notify import AsyncNotifier
 from app.proxies import load_proxies, run_proxy_checker
 from app.sweeper import execute_sweep, run_single_nick_checker
@@ -47,6 +48,8 @@ from app.ui import (
     render_gradient_bar,
     run_sweep_wizard,
 )
+
+install_global_hooks()
 
 
 def run_theme_picker(notify_path: str) -> None:
@@ -395,4 +398,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        console.print(Text("\nStopped by user.", style="grey50"))
+    except BaseException as exc:
+        log_crash("kylo.main", exc)
+        raise
