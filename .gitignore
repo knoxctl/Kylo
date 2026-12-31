@@ -1,0 +1,13 @@
+notify.conf
+proxies.txt
+drops.json
+words.txt
+checkpoint.json
+results/
+logs/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.idea/
+.vscode/
